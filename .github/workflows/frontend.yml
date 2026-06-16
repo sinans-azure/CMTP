@@ -1,0 +1,52 @@
+name: Frontend
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "ctmp-mvp/frontend/**"
+      - ".github/workflows/frontend.yml"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        default: "dev"
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  ENVIRONMENT: ${{ github.event.inputs.environment || 'dev' }}
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build image in ACR
+        run: |
+          az acr build \
+            --registry "${{ vars.ACR_NAME }}" \
+            --image "ctmp/frontend:${IMAGE_TAG}" \
+            --image "ctmp/frontend:latest" \
+            ctmp-mvp/frontend
+
+      - name: Deploy Frontend
+        run: |
+          az containerapp update \
+            --name "ca-frontend-${ENVIRONMENT}" \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --image "${{ vars.ACR_LOGIN_SERVER }}/ctmp/frontend:${IMAGE_TAG}"

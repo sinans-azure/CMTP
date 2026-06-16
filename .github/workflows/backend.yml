@@ -1,0 +1,65 @@
+name: Backend
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "ctmp-mvp/backend/api-gateway/**"
+      - ".github/workflows/backend.yml"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        default: "dev"
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  NODE_VERSION: "22"
+  ENVIRONMENT: ${{ github.event.inputs.environment || 'dev' }}
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: ctmp-mvp/backend/api-gateway/package-lock.json
+
+      - name: Build API Gateway
+        working-directory: ctmp-mvp/backend/api-gateway
+        run: |
+          npm ci
+          npm run build
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build image in ACR
+        run: |
+          az acr build \
+            --registry "${{ vars.ACR_NAME }}" \
+            --image "ctmp/api-gateway:${IMAGE_TAG}" \
+            --image "ctmp/api-gateway:latest" \
+            ctmp-mvp/backend/api-gateway
+
+      - name: Deploy API Gateway
+        run: |
+          az containerapp update \
+            --name "ca-api-gateway-${ENVIRONMENT}" \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --image "${{ vars.ACR_LOGIN_SERVER }}/ctmp/api-gateway:${IMAGE_TAG}"
